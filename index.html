@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Eruin Hardware Monitor</title>
+  <style>
+    @font-face { font-family:"Noto Sans KR"; font-style:normal; font-weight:400; font-display:swap; src:url(/fonts/korean-400-normal.woff2) format("woff2"); unicode-range:U+1100-11FF,U+302E-302F,U+3130-318F,U+3200-321F,U+3260-327F,U+A960-A97F,U+AC00-D7A3,U+D7B0-D7FF; }
+    @font-face { font-family:"Noto Sans KR"; font-style:normal; font-weight:700; font-display:swap; src:url(/fonts/korean-700-normal.woff2) format("woff2"); unicode-range:U+1100-11FF,U+302E-302F,U+3130-318F,U+3200-321F,U+3260-327F,U+A960-A97F,U+AC00-D7A3,U+D7B0-D7FF; }
+    @font-face { font-family:"Noto Sans KR"; font-style:normal; font-weight:800; font-display:swap; src:url(/fonts/korean-800-normal.woff2) format("woff2"); unicode-range:U+1100-11FF,U+302E-302F,U+3130-318F,U+3200-321F,U+3260-327F,U+A960-A97F,U+AC00-D7A3,U+D7B0-D7FF; }
+    @font-face { font-family:"Noto Sans KR"; font-style:normal; font-weight:400; font-display:swap; src:url(/fonts/latin-400-normal.woff2) format("woff2"); unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+FEFF,U+FFFD; }
+    @font-face { font-family:"Noto Sans KR"; font-style:normal; font-weight:700; font-display:swap; src:url(/fonts/latin-700-normal.woff2) format("woff2"); unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+FEFF,U+FFFD; }
+    @font-face { font-family:"Noto Sans KR"; font-style:normal; font-weight:800; font-display:swap; src:url(/fonts/latin-800-normal.woff2) format("woff2"); unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+FEFF,U+FFFD; }
+    :root {
+      color-scheme: dark;
+      font-family:"Noto Sans KR","Noto Sans CJK KR",NanumGothic,Inter,Pretendard,ui-sans-serif,system-ui,sans-serif;
+      --bg:#000000; --panel:#0a0a0c; --panel2:#0d0d10; --hair:#29292f; --line:#3a3a42;
+      --text:#ffffff; --dim:#cfcfd6; --muted:#97979f; --faint:#6f6f78;
+      --track:#202027; --fill-a:#8e8e98; --stroke:#ffffff;
+    }
+    * { box-sizing:border-box; }
+    html,body { margin:0; width:100%; height:100%; overflow:hidden; background:var(--bg); }
+    body { color:var(--text); cursor:none; }
+    main { width:100%; height:100%; padding:16px 20px 12px; display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:11px; }
+
+    .kicker,.lab,.foot-label { color:var(--muted); font-size:10px; font-weight:800; letter-spacing:.2em; text-transform:uppercase; white-space:nowrap; }
+
+    header { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:2px 4px; }
+    h1 { margin:2px 0 0; font-size:clamp(20px,2vw,28px); font-weight:800; letter-spacing:-.04em; line-height:1; text-transform:uppercase; }
+    .header-right { display:flex; align-items:center; gap:18px; }
+    #clock { font-size:clamp(24px,2.4vw,36px); font-weight:800; letter-spacing:-.03em; line-height:1; font-variant-numeric:tabular-nums; }
+    #date { color:var(--muted); font-size:11.5px; letter-spacing:.02em; white-space:nowrap; }
+
+    .board { min-height:0; display:grid; grid-template-rows:minmax(0,1.25fr) minmax(0,1fr); gap:11px; }
+    .zone { min-height:0; display:grid; grid-template-rows:auto minmax(0,1fr); border:1px solid var(--line); border-radius:14px;
+      background:linear-gradient(180deg,#121215,#08080a); overflow:hidden; }
+    .zone.with-aux { grid-template-rows:auto minmax(0,1fr) auto; }
+    .aux-line { display:flex; align-items:center; gap:18px; min-height:35px; padding:4px 18px;
+      border-top:1px solid var(--hair); background:var(--panel); font-size:13px; font-variant-numeric:tabular-nums; }
+    .aux-line .lab { min-width:105px; }
+    .aux-line b { font-size:16px; }
+
+    .zone-head { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:9px 16px 8px; border-bottom:1px solid var(--hair); }
+    .zone-title { margin:2px 0 0; font-size:clamp(15px,1.5vw,21px); font-weight:800; letter-spacing:-.03em; line-height:1; text-transform:uppercase; }
+    .zone-meta { display:flex; align-items:center; gap:12px; min-width:0; }
+    .meta { color:var(--muted); font-size:11px; letter-spacing:.06em; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .pill { display:inline-flex; align-items:center; gap:7px; padding:5px 12px; border:1px solid var(--line); border-radius:999px;
+      color:var(--dim); background:#050507cc; font-size:11px; font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .pill::before { content:""; width:7px; height:7px; border-radius:50%; background:#5a5a63; }
+    .pill.live { color:var(--text); border-color:#4a4a54; }
+    .pill.live::before { background:#ffffff; box-shadow:0 0 16px #ffffff8c; }
+
+    .tiles { min-height:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-rows:repeat(2,minmax(0,1fr));
+      gap:1px; background:var(--hair); }
+    .srv-tiles { grid-template-rows:minmax(0,1fr) minmax(0,.95fr); }
+    .tile { min-width:0; min-height:0; padding:14px 18px 14px; background:var(--panel); display:flex; flex-direction:column; }
+    .combo { min-height:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px; background:var(--hair); }
+    .half { min-width:0; min-height:0; padding:14px 18px; background:var(--panel); display:flex; flex-direction:column; }
+
+    .cell-top { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
+    .src { color:var(--faint); font-size:9.5px; letter-spacing:.05em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .huge { margin:auto 0; font-size:clamp(58px,8.2vw,104px); font-weight:800; letter-spacing:-.05em; line-height:.92;
+      font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .huge small { color:var(--muted); font-size:.32em; font-weight:700; margin-left:6px; letter-spacing:0; }
+    .val.alert { background:#fff; color:#000; border-radius:.1em; padding:0 .12em; margin-left:-.04em;
+      box-shadow:0 0 30px #ffffff66; animation:alertPulse 1.5s ease-in-out infinite; }
+    @keyframes alertPulse { 50% { opacity:.45; } }
+    .mid-num { font-size:clamp(30px,3.4vw,46px); }
+    .sub-strong { color:var(--dim); font-size:16px; font-weight:700; letter-spacing:-.01em; white-space:nowrap;
+      overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
+    .meter { height:6px; border-radius:999px; background:var(--track); overflow:hidden; }
+    .meter i { display:block; height:100%; width:0; border-radius:inherit; background:linear-gradient(90deg,var(--fill-a),#ffffff); transition:width .6s cubic-bezier(.25,1,.35,1); }
+    .tile-bottom { display:flex; flex-direction:column; gap:8px; }
+    .minispark { position:relative; height:44px; }
+    .minispark svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+    .baseline { stroke:#ffffff1c; stroke-width:1; vector-effect:non-scaling-stroke; }
+    .area { fill:#ffffff10; }
+    .ln { fill:none; stroke:var(--stroke); stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
+    .ln.up { stroke:#888891; stroke-dasharray:5 5; }
+    .tip { position:absolute; width:6px; height:6px; border-radius:50%; background:#fff; transform:translate(-50%,-50%); box-shadow:0 0 12px #ffffff73; display:none; }
+    .statline { display:flex; justify-content:space-between; gap:12px; min-height:14px; color:var(--faint); font-size:10.5px;
+      font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .statline b { color:#d6d6dc; font-weight:700; overflow:hidden; text-overflow:ellipsis; }
+
+    .storage-list { flex:1; display:flex; flex-direction:column; justify-content:space-evenly; gap:14px; min-height:0; margin-top:6px; }
+    .disk-row { display:grid; gap:7px; }
+    .disk-copy { display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
+    .disk-copy b { font-size:14px; font-weight:800; letter-spacing:.1em; }
+    .disk-copy span { color:var(--dim); font-size:12.5px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .bar { height:10px; border-radius:999px; background:var(--track); overflow:hidden; }
+    .bar i { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,var(--fill-a),#ffffff); transition:width .6s ease; }
+
+    .net-vals { display:flex; flex-direction:column; gap:4px; margin:auto 0; font-weight:800; letter-spacing:-.03em; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .net-vals span { display:flex; align-items:baseline; gap:8px; }
+    .net-arrow { color:var(--muted); font-size:.52em; font-weight:700; }
+    .legend { display:flex; gap:12px; font-size:9px; color:var(--muted); letter-spacing:.12em; }
+    .legend i { display:inline-block; width:12px; height:0; border-top:2px solid var(--stroke); vertical-align:middle; margin-right:5px; }
+    .legend i.up { border-top:2px dashed #888891; }
+
+    footer { min-height:36px; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:1px; background:var(--hair);
+      border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+    .foot-cell { min-width:0; padding:6px 14px; background:var(--panel2); display:flex; flex-direction:column; justify-content:center; }
+    .foot-value { margin-top:2px; color:var(--dim); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
+
+    body.pc-stale .pc-zone { opacity:.55; transition:opacity .5s; }
+    .pc-zone { transition:opacity .5s; }
+
+    @media (min-aspect-ratio:4/3) {
+      main { padding:14px 22px 10px; gap:10px; }
+      .board { grid-template-columns:minmax(0,1.3fr) minmax(420px,.95fr); grid-template-rows:minmax(0,1fr); }
+      .huge { font-size:clamp(44px,5.4vw,80px); }
+      #clock { font-size:clamp(20px,2vw,30px); }
+    }
+    @media (max-width:900px) {
+      body { cursor:auto; overflow:auto; }
+      html,body { overflow:auto; height:auto; }
+      main { height:auto; padding:14px; gap:11px; }
+      .board { grid-template-columns:1fr; grid-template-rows:none; }
+      .tiles { grid-template-columns:1fr; grid-template-rows:none; }
+      .tile { padding:14px; }
+      .combo { grid-template-columns:1fr; }
+      .combo > .half + .half { border-top:1px solid var(--hair); }
+      .minispark { height:56px; }
+      footer { grid-template-columns:1fr; }
+      footer .foot-cell + .foot-cell { border-top:1px solid var(--hair); }
+    }
+  </style>
+</head>
+<body class="pc-stale">
+<main>
+  <header>
+    <div>
+      <div class="kicker">Eruin · System telemetry</div>
+      <h1>Hardware Monitor</h1>
+    </div>
+    <div class="header-right">
+      <div id="date">동기화 중</div>
+      <div id="clock">--:--:--</div>
+    </div>
+  </header>
+
+  <div class="board">
+    <section class="zone with-aux pc-zone" id="pcZone" data-testid="main-pc-zone">
+      <div class="zone-head">
+        <div><div class="kicker">01 · Main workstation</div><h2 class="zone-title" id="pcMachine">MAIN PC</h2></div>
+        <div class="zone-meta"><span class="meta" id="pcAgent"></span><span class="meta" id="pcHistory">이력 —</span><span class="pill" id="pcStatus">연결 대기</span></div>
+      </div>
+      <div class="tiles">
+        <article class="tile">
+          <div class="cell-top"><span class="lab">CPU</span><span class="src">GetSystemTimes</span></div>
+          <div class="huge"><span class="val" id="pcCpu">—</span><small>%</small></div>
+          <div class="tile-bottom">
+            <div class="meter"><i id="pcCpuMeter"></i></div>
+            <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="pcCpuArea"/><path class="ln" id="pcCpuLine"/></svg><span class="tip" id="pcCpuTip"></span></div>
+            <div class="statline"><b id="pcCpuStats">데이터 없음</b></div>
+          </div>
+        </article>
+        <article class="tile">
+          <div class="cell-top"><span class="lab">RAM</span><span class="src">GlobalMemoryStatusEx</span></div>
+          <div class="huge"><span class="val" id="pcRam">—</span><small>%</small></div>
+          <div class="tile-bottom">
+            <div class="sub-strong" id="pcRamDetail">사용량 대기 중</div>
+            <div class="meter"><i id="pcRamMeter"></i></div>
+            <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="pcRamArea"/><path class="ln" id="pcRamLine"/></svg><span class="tip" id="pcRamTip"></span></div>
+            <div class="statline"><b id="pcRamStats">데이터 없음</b></div>
+          </div>
+        </article>
+        <article class="tile">
+          <div class="cell-top"><span class="lab">GPU</span><span class="src" id="pcGpuSrc">PDH GPU Engine</span></div>
+          <div class="huge"><span class="val" id="pcGpu">—</span><small>%</small></div>
+          <div class="tile-bottom">
+            <div class="meter"><i id="pcGpuMeter"></i></div>
+            <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="pcGpuArea"/><path class="ln" id="pcGpuLine"/></svg><span class="tip" id="pcGpuTip"></span></div>
+            <div class="statline"><b id="pcGpuStats">데이터 없음</b><span>RX 9070</span></div>
+          </div>
+        </article>
+        <article class="tile">
+          <div class="cell-top"><span class="lab">CPU 온도</span><span class="src">Tctl/Tdie</span></div>
+          <div class="huge"><span class="val" id="pcCpuTemp">—</span><small>°C</small></div>
+          <div class="tile-bottom">
+            <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="pcCpuTempArea"/><path class="ln" id="pcCpuTempLine"/></svg><span class="tip" id="pcCpuTempTip"></span></div>
+            <div class="statline"><b id="pcCpuTempStats">데이터 없음</b><span>센서 도우미</span></div>
+          </div>
+        </article>
+        <article class="tile">
+          <div class="cell-top"><span class="lab">GPU 온도</span><span class="src">Core</span></div>
+          <div class="huge"><span class="val" id="pcGpuTemp">—</span><small>°C</small></div>
+          <div class="tile-bottom">
+            <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="pcGpuTempArea"/><path class="ln" id="pcGpuTempLine"/></svg><span class="tip" id="pcGpuTempTip"></span></div>
+            <div class="statline"><b id="pcGpuTempStats">데이터 없음</b><span>센서 도우미</span></div>
+          </div>
+        </article>
+        <article class="tile">
+          <div class="cell-top"><span class="lab">GPU 전력</span><span class="src">Package</span></div>
+          <div class="huge"><span class="val" id="pcPower">—</span><small>W</small></div>
+          <div class="tile-bottom">
+            <div class="sub-strong" id="pcPowerScale">눈금 —</div>
+            <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="pcPowerArea"/><path class="ln" id="pcPowerLine"/></svg><span class="tip" id="pcPowerTip"></span></div>
+            <div class="statline"><b id="pcPowerStats">데이터 없음</b></div>
+          </div>
+        </article>
+      </div>
+      <div class="aux-line"><span class="lab">메인 PC 네트워크</span><span>↓ <b id="pcNetDown">—</b></span><span>↑ <b id="pcNetUp">—</b></span></div>
+    </section>
+
+    <section class="zone with-aux srv-zone" data-testid="server-zone">
+      <div class="zone-head">
+        <div><div class="kicker">02 · Ubuntu host</div><h2 class="zone-title" id="serverMachine">ERUINSERVER</h2></div>
+        <div class="zone-meta"><span class="meta" id="srvUptime">—</span><span class="meta" id="srvHistory">이력 —</span><span class="pill live" id="serverStatus">LOCAL · LIVE</span></div>
+      </div>
+      <div class="tiles srv-tiles">
+        <article class="tile">
+          <div class="cell-top"><span class="lab">CPU</span><span class="src">/proc/stat</span></div>
+          <div class="huge"><span class="val" id="serverCpu">—</span><small>%</small></div>
+          <div class="tile-bottom">
+            <div class="sub-strong" id="serverLoad">LOAD —</div>
+            <div class="meter"><i id="serverCpuMeter"></i></div>
+            <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="serverCpuArea"/><path class="ln" id="serverCpuLine"/></svg><span class="tip" id="serverCpuTip"></span></div>
+            <div class="statline"><b id="serverCpuStats">데이터 없음</b></div>
+          </div>
+        </article>
+        <article class="tile">
+          <div class="cell-top"><span class="lab">RAM</span><span class="src">MemAvailable</span></div>
+          <div class="huge"><span class="val" id="serverRam">—</span><small>%</small></div>
+          <div class="tile-bottom">
+            <div class="sub-strong" id="serverRamDetail">사용량 대기 중</div>
+            <div class="meter"><i id="serverRamMeter"></i></div>
+            <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="serverRamArea"/><path class="ln" id="serverRamLine"/></svg><span class="tip" id="serverRamTip"></span></div>
+            <div class="statline"><b id="serverRamStats">데이터 없음</b></div>
+          </div>
+        </article>
+        <article class="tile">
+          <div class="cell-top"><span class="lab">온도</span><span class="src">thermal package</span></div>
+          <div class="huge"><span class="val" id="serverTemp">—</span><small>°C</small></div>
+          <div class="tile-bottom">
+            <div class="sub-strong" id="serverTempZones">센서 대기 중</div>
+            <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="serverTempArea"/><path class="ln" id="serverTempLine"/></svg><span class="tip" id="serverTempTip"></span></div>
+            <div class="statline"><b id="serverTempStats">데이터 없음</b></div>
+          </div>
+        </article>
+        <article class="tile" style="grid-column:1 / -1; padding:0;">
+          <div class="combo" style="height:100%;">
+            <div class="half">
+              <div class="cell-top"><span class="lab">Storage</span><span class="src">read-only mount</span></div>
+              <div class="storage-list" id="storageList"><div class="statline"><span>디스크 정보 대기 중</span></div></div>
+            </div>
+            <div class="half">
+              <div class="cell-top"><span class="lab">Network · Session</span>
+                <span class="legend"><span><i></i>DOWN</span><span><i class="up"></i>UP</span></span></div>
+              <div class="net-vals">
+                <span class="mid-num"><span class="net-arrow">↓</span><b id="netDown">—</b></span>
+                <span style="font-size:clamp(18px,2vw,28px);"><span class="net-arrow">↑</span><b id="netUp">—</b></span>
+              </div>
+              <div class="tile-bottom">
+                <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="netDownArea"/><path class="ln" id="netDownLine"/><path class="ln up" id="netUpLine"/></svg></div>
+                <div class="statline"><b id="netPeak">세션 누적 대기</b><span>화면 세션 동안 누적</span></div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+      <div class="aux-line"><span class="lab">방 온도</span><span><b id="roomTemp">—</b> °C</span><span class="lab">습도</span><span><b id="roomHumidity">—</b> %</span><span class="src">Smart IR</span></div>
+    </section>
+  </div>
+
+  <footer>
+    <div class="foot-cell"><div class="foot-label">Collector</div><div class="foot-value" id="collector">에이전트 연결 대기</div></div>
+    <div class="foot-cell"><div class="foot-label">Data window</div><div class="foot-value" id="window">이력 없음</div></div>
+    <div class="foot-cell"><div class="foot-label">Updated at</div><div class="foot-value" id="updatedAt">—</div></div>
+    <div class="foot-cell"><div class="foot-label">Refresh</div><div class="foot-value" id="refreshTime">—</div></div>
+  </footer>
+</main>
+
+<script>
+  const $=id=>document.getElementById(id);
+  const gb=b=>`${(Number(b)/1073741824).toFixed(1)} GB`;
+  const rate=v=>v>=1048576?`${(v/1048576).toFixed(1)} MB/s`:`${(v/1024).toFixed(1)} KB/s`;
+  const dur=s=>{const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d}일 ${h}시간`:`${h}시간 ${m}분`;};
+  const num=(id,v,d=1)=>{$(id).textContent=v==null?'N/A':Number(v).toFixed(d);};
+  const clampPct=v=>Math.max(0,Math.min(100,v));
+  const alertIf=(id,v,t)=>{$(id).classList.toggle('alert',v!=null&&v>=t);};
+
+  function stats(values){
+    const ok=values.filter(v=>v!=null);
+    if(!ok.length)return null;
+    return {avg:ok.reduce((a,b)=>a+b,0)/ok.length,max:Math.max(...ok)};
+  }
+  function statText(values,unit=''){
+    const s=stats(values);
+    return s?`평균 ${s.avg.toFixed(1)}${unit} · 최대 ${s.max.toFixed(1)}${unit}`:'데이터 없음';
+  }
+  function ema(values,alpha=0.35){
+    let prev=null;
+    return values.map(v=>{
+      if(v==null){prev=null;return null;}
+      prev=prev==null?v:prev+alpha*(v-prev);
+      return prev;
+    });
+  }
+  function curve(pts,H=100){
+    if(pts.length<3)return pts.map((p,i)=>`${i?'L':'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
+    const cy=v=>Math.max(0,Math.min(H,v));
+    let d=`M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+    for(let i=0;i<pts.length-1;i++){
+      const p0=pts[Math.max(0,i-1)],p1=pts[i],p2=pts[i+1],p3=pts[Math.min(pts.length-1,i+2)];
+      const c1=[(p1[0]+(p2[0]-p0[0])/6).toFixed(1),cy(p1[1]+(p2[1]-p0[1])/6).toFixed(1)];
+      const c2=[(p2[0]-(p3[0]-p1[0])/6).toFixed(1),cy(p2[1]-(p3[1]-p1[1])/6).toFixed(1)];
+      d+=`C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+    }
+    return d;
+  }
+  function spark(id,values,{max=100}={}){
+    const W=600,H=100,pad=5,n=values.length;
+    const scale=v=>Math.max(0,Math.min(max,Number(v)));
+    const x=i=>n<2?W/2:i*W/(n-1);
+    const y=v=>H-pad-(scale(v)/max)*(H-2*pad);
+    const sm=ema(values);
+    const segs=[];let cur=[];
+    sm.forEach((v,i)=>{
+      if(v==null){if(cur.length>1)segs.push(cur);cur=[];}
+      else cur.push([x(i),y(v)]);
+    });
+    if(cur.length>1)segs.push(cur);
+    let line='',area='';
+    segs.forEach(pts=>{
+      const d=curve(pts,H);
+      line+=` ${d}`;
+      area+=` ${d}L${pts[pts.length-1][0].toFixed(1)},${H} L${pts[0][0].toFixed(1)},${H} Z`;
+    });
+    $(''+id+'Line').setAttribute('d',line.trim());
+    $(''+id+'Area').setAttribute('d',area.trim());
+    const tip=$(`${id}Tip`);
+    let lastIdx=-1;
+    for(let i=n-1;i>=0;i--){if(sm[i]!=null){lastIdx=i;break;}}
+    if(lastIdx<0){tip.style.display='none';return;}
+    tip.style.display='block';
+    tip.style.left=`${x(lastIdx)/W*100}%`;
+    tip.style.top=`${y(sm[lastIdx])/H*100}%`;
+  }
+  function meter(id,pct){$(id).style.width=`${pct==null?0:clampPct(pct)}%`;}
+
+  function windowLabel(history){
+    if(!history||history.length<2)return null;
+    const spanMs=new Date(history[history.length-1].at)-new Date(history[0].at);
+    if(!isFinite(spanMs)||spanMs<=0)return null;
+    return Math.max(1,Math.round(spanMs/60000));
+  }
+
+  function storage(filesystems){
+    const list=$('storageList');list.replaceChildren();
+    if(!filesystems?.length){
+      const s=document.createElement('div');s.className='statline';s.textContent='디스크 정보 없음';list.append(s);return;
+    }
+    filesystems.forEach(disk=>{
+      const row=document.createElement('div');row.className='disk-row';
+      row.innerHTML=`<div class="disk-copy"><b>${disk.label}</b><span>${gb(disk.used_bytes)} / ${gb(disk.total_bytes)} · ${disk.percent.toFixed(1)}%</span></div><div class="bar"><i style="width:${clampPct(disk.percent)}%"></i></div>`;
+      list.append(row);
+    });
+  }
+
+  const NET=[];
+  function netSession(network){
+    if(!network)return;
+    NET.push([network.received_bps||0,network.transmitted_bps||0]);
+    if(NET.length>480)NET.shift();
+    const W=600,H=100,pad=5,n=NET.length;
+    const peak=Math.max(1,...NET.flat())*1.15;
+    const x=i=>n<2?W/2:i*W/(n-1);
+    const y=v=>H-pad-(Math.min(v,peak)/peak)*(H-2*pad);
+    const sd=ema(NET.map(p=>p[0])),su=ema(NET.map(p=>p[1]));
+    const down=curve(NET.map((p,i)=>[x(i),y(sd[i])]),H);
+    const up=curve(NET.map((p,i)=>[x(i),y(su[i])]),H);
+    $('netDownLine').setAttribute('d',down);
+    $('netUpLine').setAttribute('d',up);
+    $('netDownArea').setAttribute('d',`${down} L${x(n-1).toFixed(1)},${H} L${x(0).toFixed(1)},${H} Z`);
+    const pk=Math.max(...NET.map(p=>p[0]));
+    $('netPeak').textContent=n>1?`세션 최대 ↓ ${rate(pk)}`:'세션 누적 대기';
+    $('netDown').textContent=rate(NET[n-1][0]);
+    $('netUp').textContent=rate(NET[n-1][1]);
+  }
+
+  const KST={timeZone:'Asia/Seoul'};
+  function updateClock(){
+    const now=new Date();
+    $('clock').textContent=now.toLocaleTimeString('ko-KR',{hour12:false,...KST});
+    $('date').textContent=now.toLocaleDateString('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'long',...KST});
+  }
+
+  let refreshCount=0,failStreak=0;
+  async function refresh(){
+    try{
+      const stamp=await fetch('/ui.stamp',{cache:'no-store'}).then(r=>r.text()).catch(()=>'');
+      if(stamp){
+        if(window.__uiStamp&&stamp!==window.__uiStamp){location.reload();return;}
+        window.__uiStamp=stamp;
+      }
+      const response=await fetch('/status.json',{cache:'no-store'});
+      if(!response.ok)throw new Error(`HTTP ${response.status}`);
+      const data=await response.json();
+      const pc=data.main_pc||{},server=data.server||{};
+      const pcHistory=data.history||[],serverHistory=data.server_history||[];
+      const online=pc.online===true;
+
+      document.body.classList.toggle('pc-stale',!online);
+      $('pcStatus').className=`pill${online?' live':''}`;
+      $('pcStatus').textContent=online?`LIVE · ${Math.round(pc.age_seconds||0)}초 전`:'메인 PC 오프라인';
+      $('pcMachine').textContent=pc.machine||'MAIN PC';
+      $('pcAgent').textContent=pc.agent_version?`AGENT v${pc.agent_version}`:'';
+
+      const pcWin=windowLabel(pcHistory),srvWin=windowLabel(serverHistory);
+      $('pcHistory').textContent=pcWin?`이력 최근 ${pcWin}분`:'이력 —';
+      $('srvHistory').textContent=srvWin?`이력 최근 ${srvWin}분`:'이력 —';
+
+      num('pcCpu',pc.cpu_percent);num('pcRam',pc.memory?.percent);num('pcGpu',pc.gpu_percent);
+      num('pcCpuTemp',pc.cpu_temp_celsius);num('pcGpuTemp',pc.gpu_temp_celsius);num('pcPower',pc.gpu_power_watts);
+      $('pcNetDown').textContent=online&&pc.network?rate(pc.network.received_bps):'—';
+      $('pcNetUp').textContent=online&&pc.network?rate(pc.network.transmitted_bps):'—';
+      const room=data.room_temperature?.celsius;
+      $('roomTemp').textContent=room==null?'—':Number(room).toFixed(1);
+      const humidity=data.room_temperature?.humidity_percent;
+      $('roomHumidity').textContent=humidity==null?'—':Number(humidity).toFixed(0);
+      meter('pcCpuMeter',pc.cpu_percent);meter('pcRamMeter',pc.memory?.percent);meter('pcGpuMeter',pc.gpu_percent);
+      $('pcRamDetail').textContent=pc.memory?`${gb(pc.memory.used_bytes)} / ${gb(pc.memory.total_bytes)}`:'사용량 대기 중';
+      $('pcGpuSrc').textContent=pc.gpu_percent==null?'카운터 없음':'PDH GPU Engine';
+      alertIf('pcRam',pc.memory?.percent,90);
+
+      const hist=key=>pcHistory.map(p=>p[key]);
+      spark('pcCpu',hist('cpu'));spark('pcRam',hist('ram'));spark('pcGpu',hist('gpu'));
+      spark('pcCpuTemp',hist('cpu_temp'),{max:100});spark('pcGpuTemp',hist('gpu_temp'),{max:100});
+      const powerValues=hist('gpu_power');
+      const powerOk=powerValues.filter(v=>v!=null);
+      const powerMax=powerOk.length?Math.max(50,Math.ceil(Math.max(...powerOk)*1.05/50)*50):500;
+      spark('pcPower',powerValues,{max:powerMax});
+      $('pcPowerScale').textContent=`눈금 ${powerMax}W`;
+      $('pcCpuStats').textContent=statText(hist('cpu'),'%');
+      $('pcRamStats').textContent=statText(hist('ram'),'%');
+      $('pcGpuStats').textContent=statText(hist('gpu'),'%');
+      $('pcCpuTempStats').textContent=statText(hist('cpu_temp'),'°');
+      $('pcGpuTempStats').textContent=statText(hist('gpu_temp'),'°');
+      $('pcPowerStats').textContent=statText(powerValues,'W');
+      alertIf('pcCpuTemp',pc.cpu_temp_celsius,85);
+      alertIf('pcGpuTemp',pc.gpu_temp_celsius,80);
+
+      $('serverMachine').textContent=(server.machine||'eruinserver').toUpperCase();
+      num('serverCpu',server.cpu_percent);num('serverRam',server.memory?.percent);num('serverTemp',server.temperature?.celsius);
+      meter('serverCpuMeter',server.cpu_percent);meter('serverRamMeter',server.memory?.percent);
+      $('srvUptime').textContent=server.uptime_seconds?`UP ${dur(server.uptime_seconds)}`:'';
+      $('serverLoad').textContent=`LOAD ${(server.load_average||[]).join(' / ')||'—'}`;
+      $('serverRamDetail').textContent=server.memory?`${gb(server.memory.used_bytes)} / ${gb(server.memory.total_bytes)}`:'사용량 대기 중';
+      const zones=(server.temperatures||[]).slice().sort((a,b)=>b.celsius-a.celsius).slice(0,3)
+        .map(z=>`${z.label} ${z.celsius.toFixed(1)}°`).join(' · ');
+      $('serverTempZones').textContent=zones||(server.temperature?server.temperature.label:'센서 대기 중');
+      alertIf('serverTemp',server.temperature?.celsius,75);
+
+      const shKey=k=>serverHistory.map(p=>p[k]);
+      spark('serverCpu',shKey('cpu'));spark('serverRam',shKey('ram'));spark('serverTemp',shKey('temperature'),{max:100});
+      $('serverCpuStats').textContent=statText(shKey('cpu'),'%');
+      $('serverRamStats').textContent=statText(shKey('ram'),'%');
+      $('serverTempStats').textContent=statText(shKey('temperature'),'°');
+
+      storage(server.filesystems);
+      netSession(server.network);
+
+      const mins=Math.round(pcHistory.length*5/60),smins=Math.round(serverHistory.length*3/60);
+      $('collector').textContent=online?`에이전트 v${pc.agent_version||'?'} · ${Math.round(pc.age_seconds||0)}초 전 수신`:'에이전트 연결 대기';
+      $('window').textContent=pcHistory.length||serverHistory.length?`PC 약 ${mins}분 · 서버 약 ${smins}분`:'이력 없음';
+      $('updatedAt').textContent=data.updated_at?new Date(data.updated_at).toLocaleTimeString('ko-KR',{hour12:false,...KST}):'—';
+      refreshCount+=1;
+      failStreak=0;
+      $('refreshTime').textContent=`${new Date().toLocaleTimeString('ko-KR',{hour12:false,...KST})} · #${refreshCount}`;
+    }catch(error){
+      failStreak+=1;
+      $('refreshTime').textContent=`갱신 실패 (${error.message})`;
+      if(failStreak>=10)location.reload();
+    }
+  }
+
+  updateClock();setInterval(updateClock,1000);
+  refresh();setInterval(refresh,3000);
+</script>
+</body>
+</html>
