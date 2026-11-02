@@ -1,0 +1,73 @@
+services:
+  server-status:
+    build:
+      context: .
+    container_name: server-status
+    restart: unless-stopped
+    expose:
+      - "8080"
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 96m
+    cpus: 0.25
+    volumes:
+      - /proc/stat:/host/proc/stat:ro
+      - /proc/meminfo:/host/proc/meminfo:ro
+      - /proc/loadavg:/host/proc/loadavg:ro
+      - /proc/uptime:/host/proc/uptime:ro
+      - /proc/net/dev:/host/proc/net/dev:ro
+      - /sys:/host/sys:ro
+      - /srv/storage:/host/storage:ro
+      - /srv/backup:/host/backup:ro
+      - /home/eruin/.config/tuya-automation/room-sensor.json:/run/secrets/room_sensor:ro
+    environment:
+      ROOM_SENSOR_CONFIG: /run/secrets/room_sensor
+    secrets:
+      - main_pc_token
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+  server-status-nginx:
+    image: nginx:1.25-alpine
+    container_name: server-status-nginx
+    restart: unless-stopped
+    user: "101:101"
+    depends_on:
+      server-status:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8088:8080"
+      - "192.168.0.3:8088:8080"
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:size=16m,noexec,nosuid,uid=101,gid=101,mode=0750
+      - /var/run:size=1m,noexec,nosuid,uid=101,gid=101,mode=0750
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 32m
+    cpus: 0.25
+    volumes:
+      - ./nginx/server-status.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/retry.html:/usr/share/nginx/html/__retry.html:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/nginx-health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+secrets:
+  main_pc_token:
+    file: ./secrets/main_pc_token
