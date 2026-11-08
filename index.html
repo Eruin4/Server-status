@@ -273,8 +273,8 @@
 
 <script>
   const $=id=>document.getElementById(id);
-  const gb=b=>`${(Number(b)/1073741824).toFixed(1)} GB`;
-  const rate=v=>v>=1048576?`${(v/1048576).toFixed(1)} MB/s`:`${(v/1024).toFixed(1)} KB/s`;
+  const gb=b=>b==null?'—':`${(Number(b)/1073741824).toFixed(1)} GB`;
+  const rate=v=>v==null?'—':v>=1048576?`${(v/1048576).toFixed(1)} MB/s`:`${(v/1024).toFixed(1)} KB/s`;
   const dur=s=>{const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d}일 ${h}시간`:`${h}시간 ${m}분`;};
   const num=(id,v,d=1)=>{$(id).textContent=v==null?'N/A':Number(v).toFixed(d);};
   const clampPct=v=>Math.max(0,Math.min(100,v));
@@ -353,15 +353,28 @@
     }
     filesystems.forEach(disk=>{
       const row=document.createElement('div');row.className='disk-row';
-      row.innerHTML=`<div class="disk-copy"><b>${disk.label}</b><span>${gb(disk.used_bytes)} / ${gb(disk.total_bytes)} · ${disk.percent.toFixed(1)}%</span></div><div class="bar"><i style="width:${clampPct(disk.percent)}%"></i></div>`;
+      const copy=document.createElement('div');copy.className='disk-copy';
+      const label=document.createElement('b');label.textContent=disk.label;
+      const detail=document.createElement('span');
+      detail.textContent=disk.percent==null?'정보 없음':`${gb(disk.used_bytes)} / ${gb(disk.total_bytes)} · ${disk.percent.toFixed(1)}%`;
+      copy.append(label,detail);
+      const bar=document.createElement('div');bar.className='bar';
+      const fill=document.createElement('i');fill.style.width=`${disk.percent==null?0:clampPct(disk.percent)}%`;
+      bar.append(fill);row.append(copy,bar);
       list.append(row);
     });
   }
 
   const NET=[];
   function netSession(network){
-    if(!network)return;
-    NET.push([network.received_bps||0,network.transmitted_bps||0]);
+    if(network?.received_bps==null||network?.transmitted_bps==null){
+      NET.length=0;
+      $('netDown').textContent='—';$('netUp').textContent='—';
+      $('netPeak').textContent='데이터 없음';
+      ['netDownLine','netUpLine','netDownArea'].forEach(id=>$(id).setAttribute('d',''));
+      return;
+    }
+    NET.push([network.received_bps,network.transmitted_bps]);
     if(NET.length>480)NET.shift();
     const W=600,H=100,pad=5,n=NET.length;
     const peak=Math.max(1,...NET.flat())*1.15;

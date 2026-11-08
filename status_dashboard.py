@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import math
 import os
 import threading
 import time
@@ -27,6 +28,9 @@ ROOM_TEMPERATURE_URL = os.environ.get("ROOM_TEMPERATURE_URL", "http://192.168.0.
 ROOM_SENSOR_CONFIG = Path(os.environ.get("ROOM_SENSOR_CONFIG", "/run/secrets/room_sensor"))
 
 STATE_LOCK = threading.Lock()
+PROBE_LOCK = threading.Lock()
+PENDING_PROBES = {}
+PROBE_TIMEOUT = 0.3
 MAIN_PC_STATE = {"payload": None, "received_at": None, "received_monotonic": None}
 MAIN_PC_HISTORY = deque(maxlen=360)
 SERVER_HISTORY = deque(maxlen=360)
@@ -42,8 +46,37 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat()
 
 
+def probe(key, read, default=None):
+    """Bound waits and keep at most one worker per probe, even if a read hangs."""
+    with PROBE_LOCK:
+        pending = PENDING_PROBES.get(key)
+        if pending is None:
+            done, result = threading.Event(), [default]
+            pending = (done, result)
+            PENDING_PROBES[key] = pending
+
+            def run():
+                try:
+                    result[0] = read()
+                except Exception:
+                    pass
+                finally:
+                    with PROBE_LOCK:
+                        PENDING_PROBES.pop(key, None)
+                    done.set()
+
+            try:
+                threading.Thread(target=run, daemon=True).start()
+            except RuntimeError:
+                PENDING_PROBES.pop(key, None)
+                return default
+    done, result = pending
+    return result[0] if done.wait(PROBE_TIMEOUT) else default
+
+
 def cpu_times():
-    values = [int(value) for value in (PROC / "stat").read_text().splitlines()[0].split()[1:]]
+    # Guest time is already included in user/nice, so exclude the guest counters.
+    values = [int(value) for value in (PROC / "stat").read_text().splitlines()[0].split()[1:9]]
     idle = values[3] + (values[4] if len(values) > 4 else 0)
     return sum(values), idle
 
@@ -54,7 +87,9 @@ def cpu_percent():
     total_2, idle_2 = cpu_times()
     total_delta = total_2 - total_1
     idle_delta = idle_2 - idle_1
-    return round(100 * (total_delta - idle_delta) / total_delta, 1) if total_delta else 0.0
+    if total_delta <= 0 or not 0 <= idle_delta <= total_delta:
+        return None
+    return round(100 * (total_delta - idle_delta) / total_delta, 1)
 
 
 def memory():
@@ -64,6 +99,8 @@ def memory():
         values[key] = int(raw.strip().split()[0]) * 1024
     total = values["MemTotal"]
     available = values["MemAvailable"]
+    if total <= 0 or not 0 <= available <= total:
+        raise ValueError("invalid memory counters")
     used = total - available
     return {"total_bytes": total, "used_bytes": used, "percent": round(used * 100 / total, 1)}
 
@@ -111,20 +148,20 @@ def primary_temperature(readings):
 def filesystem_usage():
     result = []
     for key, label, path in FILESYSTEMS:
-        try:
+        def read(path=path):
             stats = os.statvfs(path)
             total = stats.f_blocks * stats.f_frsize
             available = stats.f_bavail * stats.f_frsize
             used = total - available
-            result.append({
-                "key": key,
-                "label": label,
+            return {
                 "total_bytes": total,
                 "used_bytes": used,
-                "percent": round(used * 100 / total, 1) if total else 0.0,
-            })
-        except OSError:
-            continue
+                "percent": round(used * 100 / total, 1) if total else None,
+            }
+        usage = probe(f"filesystem:{key}", read)
+        result.append({"key": key, "label": label, **(usage or {
+            "total_bytes": None, "used_bytes": None, "percent": None,
+        })})
     return result
 
 
@@ -132,16 +169,20 @@ def network_totals():
     received = transmitted = 0
     try:
         lines = (PROC / "net/dev").read_text().splitlines()[2:]
-    except OSError:
+        if not lines:
+            return None
+        for line in lines:
+            interface, values = line.split(":", 1)
+            interface = interface.strip()
+            if interface == "lo" or interface.startswith(("docker", "br-", "veth")):
+                continue
+            fields = values.split()
+            if int(fields[0]) < 0 or int(fields[8]) < 0:
+                return None
+            received += int(fields[0])
+            transmitted += int(fields[8])
+    except (OSError, ValueError, IndexError):
         return None
-    for line in lines:
-        interface, values = line.split(":", 1)
-        interface = interface.strip()
-        if interface == "lo" or interface.startswith(("docker", "br-", "veth")):
-            continue
-        fields = values.split()
-        received += int(fields[0])
-        transmitted += int(fields[8])
     return received, transmitted
 
 
@@ -149,31 +190,46 @@ def network_rates():
     totals = network_totals()
     now = time.monotonic()
     if totals is None:
-        return {"received_bps": 0, "transmitted_bps": 0}
+        NETWORK_STATE.update(received=None, transmitted=None, sampled_monotonic=None)
+        return {"received_bps": None, "transmitted_bps": None}
     received, transmitted = totals
     previous_at = NETWORK_STATE["sampled_monotonic"]
     elapsed = None if previous_at is None else max(0.001, now - previous_at)
     result = {
-        "received_bps": 0 if elapsed is None else max(0, round((received - NETWORK_STATE["received"]) / elapsed)),
-        "transmitted_bps": 0 if elapsed is None else max(0, round((transmitted - NETWORK_STATE["transmitted"]) / elapsed)),
+        "received_bps": None if elapsed is None or received < NETWORK_STATE["received"] else round((received - NETWORK_STATE["received"]) / elapsed),
+        "transmitted_bps": None if elapsed is None or transmitted < NETWORK_STATE["transmitted"] else round((transmitted - NETWORK_STATE["transmitted"]) / elapsed),
     }
     NETWORK_STATE.update(received=received, transmitted=transmitted, sampled_monotonic=now)
     return result
 
 
+def load_average():
+    values = [float(value) for value in (PROC / "loadavg").read_text().split()[:3]]
+    if len(values) != 3 or any(not math.isfinite(value) or value < 0 for value in values):
+        raise ValueError("invalid load average")
+    return [round(value, 2) for value in values]
+
+
+def uptime_seconds():
+    value = float((PROC / "uptime").read_text().split()[0])
+    if not math.isfinite(value) or value < 0:
+        raise ValueError("invalid uptime")
+    return int(value)
+
+
 def collect_server():
-    load = [float(value) for value in (PROC / "loadavg").read_text().split()[:3]]
-    uptime = int(float((PROC / "uptime").read_text().split()[0]))
-    readings = temperatures()
+    load = probe("load", load_average)
+    uptime = probe("uptime", uptime_seconds)
+    readings = probe("temperatures", temperatures, [])
     return {
         "machine": "eruinserver",
-        "cpu_percent": cpu_percent(),
-        "memory": memory(),
+        "cpu_percent": probe("cpu", cpu_percent),
+        "memory": probe("memory", memory),
         "temperature": primary_temperature(readings),
         "temperatures": readings,
         "filesystems": filesystem_usage(),
-        "network": network_rates(),
-        "load_average": [round(value, 2) for value in load],
+        "network": probe("network", network_rates),
+        "load_average": load,
         "uptime_seconds": uptime,
     }
 
@@ -181,7 +237,10 @@ def collect_server():
 def number(value, field, minimum=0, maximum=100):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{field} must be numeric")
-    value = float(value)
+    try:
+        value = float(value)
+    except OverflowError:
+        raise ValueError(f"{field} is out of range") from None
     if not minimum <= value <= maximum:
         raise ValueError(f"{field} is out of range")
     return round(value, 1)
@@ -307,7 +366,7 @@ def normalize_main_pc_payload(data):
         raise ValueError("memory is invalid")
     total = memory_data.get("totalBytes")
     used = memory_data.get("usedBytes")
-    if not isinstance(total, int) or not isinstance(used, int) or total <= 0 or not 0 <= used <= total:
+    if type(total) is not int or type(used) is not int or total <= 0 or not 0 <= used <= total:
         raise ValueError("memory bytes are invalid")
     gpu = data.get("gpuPercent")
     return {
@@ -357,33 +416,37 @@ def status_payload():
     age = None if received_monotonic is None else round(max(0, time.monotonic() - received_monotonic), 1)
     main_pc.update({"online": age is not None and age < ONLINE_SECONDS, "age_seconds": age, "received_at": received_at})
     server = collect_server()
-    SERVER_HISTORY.append({
+    point = {
         "at": utc_now(),
         "cpu": server.get("cpu_percent"),
-        "ram": server.get("memory", {}).get("percent"),
+        "ram": (server.get("memory") or {}).get("percent"),
         "temperature": server.get("temperature", {}).get("celsius") if server.get("temperature") else None,
-        "network_down": server.get("network", {}).get("received_bps"),
-        "network_up": server.get("network", {}).get("transmitted_bps"),
-    })
+        "network_down": (server.get("network") or {}).get("received_bps"),
+        "network_up": (server.get("network") or {}).get("transmitted_bps"),
+    }
+    with STATE_LOCK:
+        SERVER_HISTORY.append(point)
+        server_history = list(SERVER_HISTORY)
     return {
         "updated_at": utc_now(),
         "main_pc": main_pc,
         "server": server,
         "room_temperature": room_temperature(),
         "history": history,
-        "server_history": list(SERVER_HISTORY),
+        "server_history": server_history,
     }
 
 
 def configured_token():
     try:
         return TOKEN_FILE.read_text().strip()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return ""
 
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "ServerStatus/3"
+    timeout = 5
 
     def send_payload(self, status, content_type, payload=b""):
         self.send_response(status)
@@ -432,7 +495,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         token = configured_token()
         supplied = self.headers.get("Authorization", "")
-        if not token or not hmac.compare_digest(supplied, f"Bearer {token}"):
+        if not token or not hmac.compare_digest(supplied.encode(), f"Bearer {token}".encode()):
             self.send_payload(401, "application/json", b'{"error":"unauthorized"}')
             return
         try:

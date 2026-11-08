@@ -1,8 +1,10 @@
 import importlib.util
+import http.client
 import json
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -33,6 +35,16 @@ def valid_payload():
 
 
 class PayloadTests(unittest.TestCase):
+    def test_rejects_numeric_overflow_and_boolean_memory(self):
+        payload = valid_payload()
+        payload["cpuPercent"] = 10**400
+        with self.assertRaises(ValueError):
+            dashboard.normalize_main_pc_payload(payload)
+        payload = valid_payload()
+        payload["memory"]["usedBytes"] = True
+        with self.assertRaises(ValueError):
+            dashboard.normalize_main_pc_payload(payload)
+
     def test_normalizes_valid_payload(self):
         result = dashboard.normalize_main_pc_payload(valid_payload())
         self.assertEqual(result["machine"], "PC")
@@ -189,14 +201,168 @@ class RoomSensorTests(unittest.TestCase):
             http.assert_not_called()
 
 
+class ServerCollectionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.proc = Path(self.temp.name)
+        self.files = {
+            "stat": "cpu 100 0 100 700 100 0 0 0 20 0\n",
+            "meminfo": "MemTotal: 1000 kB\nMemAvailable: 250 kB\n",
+            "loadavg": "0.12 0.23 0.34 1/100 123\n",
+            "uptime": "1234.5 999\n",
+            "net/dev": "header\nheader\neth0: 1024 0 0 0 0 0 0 0 2048 0 0 0 0 0 0 0\n",
+        }
+        for name, content in self.files.items():
+            path = self.proc / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(content)
+        for attribute, value in (("PROC", self.proc), ("SYS", self.proc / "sys"),
+                                 ("FILESYSTEMS", ())):
+            patcher = mock.patch.object(dashboard, attribute, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.dict(dashboard.NETWORK_STATE, {
+            "received": None, "transmitted": None, "sampled_monotonic": None,
+        }, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(dashboard.SERVER_HISTORY.clear)
+
+    def test_missing_or_malformed_proc_metrics_are_isolated(self):
+        for name, key in (("stat", "cpu_percent"), ("meminfo", "memory"),
+                          ("loadavg", "load_average"), ("uptime", "uptime_seconds"),
+                          ("net/dev", "network")):
+            for content in (None, "invalid\ninvalid\ninvalid\n"):
+                with self.subTest(name=name, content=content):
+                    path = self.proc / name
+                    if content is None:
+                        path.unlink()
+                    else:
+                        path.write_text(content)
+                    data = dashboard.status_payload()
+                    value = data["server"][key]
+                    if key == "network":
+                        self.assertEqual(value, {"received_bps": None, "transmitted_bps": None})
+                    else:
+                        self.assertIsNone(value)
+                    self.assertEqual(data["server"]["machine"], "eruinserver")
+                    json.dumps(data, allow_nan=False)
+                    path.write_text(self.files[name])
+
+    def test_invalid_memory_and_load_are_unknown(self):
+        for content in ("MemTotal: 0 kB\nMemAvailable: 0 kB\n",
+                        "MemTotal: 1 kB\nMemAvailable: 2 kB\n"):
+            (self.proc / "meminfo").write_text(content)
+            self.assertIsNone(dashboard.collect_server()["memory"])
+        for content in ("nan 0 0", "0", "-1 0 0"):
+            (self.proc / "loadavg").write_text(content)
+            self.assertIsNone(dashboard.collect_server()["load_average"])
+
+    def test_empty_network_and_invalid_uptime_are_unknown(self):
+        (self.proc / "net/dev").write_text("")
+        self.assertIsNone(dashboard.network_totals())
+        for content in ("nan 0", "-1 0", "inf 0"):
+            (self.proc / "uptime").write_text(content)
+            self.assertIsNone(dashboard.collect_server()["uptime_seconds"])
+
+    def test_temperature_failure_does_not_hide_other_metrics(self):
+        with mock.patch.object(dashboard, "temperatures", side_effect=OSError("unavailable")):
+            server = dashboard.collect_server()
+        self.assertIsNone(server["temperature"])
+        self.assertEqual(server["temperatures"], [])
+        self.assertEqual(server["memory"]["percent"], 75.0)
+        self.assertEqual(server["load_average"], [0.12, 0.23, 0.34])
+
+    def test_cpu_guest_counters_are_not_counted_twice(self):
+        self.assertEqual(dashboard.cpu_times(), (1000, 800))
+        with mock.patch.object(dashboard, "cpu_times", side_effect=[(1000, 800), (1100, 850)]), \
+                mock.patch.object(dashboard.time, "sleep"):
+            self.assertEqual(dashboard.cpu_percent(), 50.0)
+
+    def test_cpu_reset_is_unknown(self):
+        with mock.patch.object(dashboard, "cpu_times", side_effect=[(1000, 800), (100, 80)]), \
+                mock.patch.object(dashboard.time, "sleep"):
+            self.assertIsNone(dashboard.cpu_percent())
+
+    def test_failed_network_resets_baseline_and_recovers(self):
+        with mock.patch.object(dashboard, "network_totals", side_effect=[
+                (100, 200), (200, 400), None, (500, 600), (600, 800), (1, 2)]), \
+                mock.patch.object(dashboard.time, "monotonic", side_effect=range(6)):
+            unknown = {"received_bps": None, "transmitted_bps": None}
+            self.assertEqual(dashboard.network_rates(), unknown)
+            self.assertEqual(dashboard.network_rates(), {"received_bps": 100, "transmitted_bps": 200})
+            self.assertEqual(dashboard.network_rates(), unknown)
+            self.assertEqual(dashboard.network_rates(), unknown)
+            self.assertEqual(dashboard.network_rates(), {"received_bps": 100, "transmitted_bps": 200})
+            self.assertEqual(dashboard.network_rates(), unknown)
+
+    def test_failed_disk_keeps_identity_and_healthy_disk(self):
+        stats = SimpleNamespace(f_blocks=100, f_frsize=1024, f_bavail=25)
+        with mock.patch.object(dashboard, "FILESYSTEMS", (
+                ("bad", "FAILED", Path("/fake/bad")),
+                ("good", "HEALTHY", Path("/fake/good")))), \
+                mock.patch.object(dashboard.os, "statvfs", side_effect=[OSError("unavailable"), stats]):
+            bad, good = dashboard.filesystem_usage()
+        self.assertEqual(bad, {"key": "bad", "label": "FAILED", "total_bytes": None,
+                               "used_bytes": None, "percent": None})
+        self.assertEqual(good["percent"], 75.0)
+
+    def test_zero_size_disk_is_unknown(self):
+        with mock.patch.object(dashboard, "FILESYSTEMS", (("zero", "EMPTY", Path("/fake/zero")),)), \
+                mock.patch.object(dashboard.os, "statvfs", return_value=SimpleNamespace(
+                    f_blocks=0, f_frsize=1024, f_bavail=0)):
+            self.assertIsNone(dashboard.filesystem_usage()[0]["percent"])
+
+    def test_hung_disk_has_bounded_wait_and_one_worker(self):
+        release, finished = threading.Event(), threading.Event()
+        stats = SimpleNamespace(f_blocks=100, f_frsize=1024, f_bavail=25)
+
+        def statvfs(path):
+            if path == Path("/fake/hung"):
+                try:
+                    release.wait(5)
+                finally:
+                    finished.set()
+            return stats
+
+        with mock.patch.object(dashboard, "FILESYSTEMS", (
+                ("hung", "HUNG", Path("/fake/hung")),
+                ("good", "HEALTHY", Path("/fake/good")))), \
+                mock.patch.object(dashboard, "PROBE_TIMEOUT", 0.02), \
+                mock.patch.object(dashboard.os, "statvfs", side_effect=statvfs) as read:
+            try:
+                started = time.monotonic()
+                for _ in range(2):
+                    bad, good = dashboard.filesystem_usage()
+                    self.assertIsNone(bad["percent"])
+                    self.assertEqual(good["percent"], 75.0)
+                self.assertLess(time.monotonic() - started, 1)
+                self.assertEqual(read.call_args_list.count(mock.call(Path("/fake/hung"))), 1)
+            finally:
+                release.set()
+                self.assertTrue(finished.wait(1))
+
+    def test_probe_recovers_after_exception_or_worker_start_failure(self):
+        self.assertIsNone(dashboard.probe("test-recovery", mock.Mock(side_effect=OSError)))
+        self.assertEqual(dashboard.probe("test-recovery", lambda: 42), 42)
+        with mock.patch.object(dashboard.threading.Thread, "start", side_effect=RuntimeError):
+            self.assertIsNone(dashboard.probe("test-recovery", lambda: 42))
+        self.assertEqual(dashboard.probe("test-recovery", lambda: 42), 42)
+
+
 class ApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         token_file = Path(cls.temp.name) / "token"
         token_file.write_text("test-token-that-is-long-enough")
-        dashboard.TOKEN_FILE = token_file
-        dashboard.collect_server = lambda: {"machine": "test", "cpu_percent": 0, "memory": {}, "uptime_seconds": 1}
+        cls.token_patch = mock.patch.object(dashboard, "TOKEN_FILE", token_file)
+        cls.collect_patch = mock.patch.object(dashboard, "collect_server", return_value={
+            "machine": "test", "cpu_percent": 0, "memory": {}, "uptime_seconds": 1,
+        })
+        cls.token_patch.start()
+        cls.collect_patch.start()
         cls.server = dashboard.ThreadingHTTPServer(("127.0.0.1", 0), dashboard.Handler)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -207,6 +373,8 @@ class ApiTests(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join(timeout=2)
+        cls.collect_patch.stop()
+        cls.token_patch.stop()
         cls.temp.cleanup()
 
     def post(self, token):
@@ -233,6 +401,53 @@ class ApiTests(unittest.TestCase):
             self.post("wrong-token")
         self.assertEqual(error.exception.code, 401)
         error.exception.close()
+
+    def test_rejects_non_ascii_token(self):
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.post("invalid-\xe9")
+        self.assertEqual(error.exception.code, 401)
+        error.exception.close()
+
+    def test_rejects_unreadable_or_invalid_token_file(self):
+        for content in (None, b"\xff", b""):
+            path = Path(self.temp.name) / "invalid-token"
+            if content is not None:
+                path.write_bytes(content)
+            with self.subTest(content=content), mock.patch.object(dashboard, "TOKEN_FILE", path):
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    self.post("anything")
+                self.assertEqual(error.exception.code, 401)
+                error.exception.close()
+
+    def test_health_does_not_collect_metrics(self):
+        with mock.patch.object(dashboard, "collect_server", side_effect=AssertionError):
+            with urllib.request.urlopen(self.base + "/health", timeout=2) as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.read(), b"OK")
+
+    def test_status_handles_unknown_metrics_without_caching(self):
+        with mock.patch.object(dashboard, "collect_server", return_value={
+                "machine": "test", "cpu_percent": None, "memory": None,
+                "network": None, "temperature": None,
+        }):
+            with urllib.request.urlopen(self.base + "/status.json", timeout=2) as response:
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                data = json.load(response)
+        self.assertIsNone(data["server_history"][-1]["ram"])
+        self.assertIsNone(data["server_history"][-1]["network_down"])
+
+    def test_slow_incomplete_request_times_out(self):
+        with mock.patch.object(dashboard.Handler, "timeout", 0.05):
+            client = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=2)
+            try:
+                client.putrequest("POST", "/api/v1/main-pc")
+                client.putheader("Authorization", "Bearer test-token-that-is-long-enough")
+                client.putheader("Content-Length", "100")
+                client.endheaders(b"{")
+                with self.assertRaises(http.client.RemoteDisconnected):
+                    client.getresponse()
+            finally:
+                client.close()
 
 
 if __name__ == "__main__":
