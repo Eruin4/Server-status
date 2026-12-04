@@ -24,6 +24,7 @@ services:
       - /proc/uptime:/host/proc/uptime:ro
       - /proc/net/dev:/host/proc/net/dev:ro
       - /sys:/host/sys:ro
+      - /home/eruin/.local/state/server-status-gpu:/run/host-gpu:ro
       - /srv/storage:/host/storage:ro
       - /srv/backup:/host/backup:ro
       - /home/eruin/.config/tuya-automation/room-sensor.json:/run/secrets/room_sensor:ro
