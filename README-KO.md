@@ -1,10 +1,33 @@
 # Hardware Dashboard v3
 
 메인 PC의 경량 에이전트가 보낸 CPU·RAM·GPU 사용률과 `eruinserver`의
-CPU·RAM·온도·스토리지·네트워크 상태를 한 화면에 표시합니다. 물리 출력은
-`1920×1200@59.957`이며 왼쪽으로 회전해 논리 `1200×1920` 전체 화면으로 사용합니다.
+CPU·RAM·GPU·온도·스토리지·네트워크 상태를 한 화면에 표시합니다. 물리 화면은
+`miniserver`의 Xorg/Openbox와 C/GTK 앱이 담당합니다. HDMI-2의
+1920×1200 출력을 왼쪽으로 회전해 1200×1920으로 표시합니다.
+화면 서비스와 장애 진단은 [miniPC 운영 문서](../minipc/minipc-ops/README.md)를 참고하세요.
 메인 PC와 서버의 최근 그래프 데이터는 메모리에 보관하며 컨테이너 재시작 시
 이력만 초기화됩니다.
+
+PC와 서버는 같은 CPU·RAM·GPU 사용률, CPU·GPU 온도, GPU 전력 구성을 씁니다.
+서버 GPU의 VRAM 사용량·모델명·전력 제한도 표시합니다. 물리 모니터의 네이티브 UI는
+[rtk-hardware-monitor](../minipc/rtk-hardware-monitor/README.md) 앱으로 miniPC 허브의 상태를 표시합니다.
+
+RTX 3070 센서는 사용자 서비스 `server-status-gpu.service`가 호스트의
+`nvidia-smi`를 3초마다 읽어 `~/.local/state/server-status-gpu/metrics.json`에
+원자적으로 교체합니다. 이 디렉터리만 컨테이너의 `/run/host-gpu`에 읽기 전용으로
+마운트하므로 컨테이너에 GPU 장치나 NVIDIA Toolkit을 추가할 필요가 없습니다.
+드라이버 조회 실패 또는 10초 이상 오래된 값은 수치를 숨기고 그래프도 비웁니다.
+수집기는 GPU 설정을 변경하지 않습니다.
+
+수집기 설치·확인:
+
+```sh
+install -d -m 700 ~/.local/state/server-status-gpu
+install -m 644 server-status-gpu.service ~/.config/systemd/user/server-status-gpu.service
+systemctl --user daemon-reload
+systemctl --user enable --now server-status-gpu.service
+systemctl --user status server-status-gpu.service
+```
 
 메인 PC 에이전트가 보내는 `network.receivedBps`와
 `network.transmittedBps`를 송수신 속도로 표시합니다.
@@ -69,18 +92,15 @@ cd /home/eruin/project/server-status
 /home/eruin/project/power-tuya/.venv/bin/python -B -m unittest -v test_status_dashboard
 ```
 
-현재 모니터는 일반 GNOME 작업 화면이 아니라 하드웨어 상태 표시 전용입니다.
-Firefox 키오스크가 화면 전체를 점유하며 메인 PC 에이전트는 5초마다 표본을 보내고,
-대시보드는 3초마다 최신 상태를 다시 읽습니다.
-
 ## 접속 주소
 
-- 모니터에서 사용하는 서버 로컬 주소: `http://127.0.0.1:8088/`
-- 메인 PC 수집 API: `http://192.168.0.3:8088/api/v1/main-pc`
-- 상태 API: `http://127.0.0.1:8088/status.json`
-- 상태 확인: `http://127.0.0.1:8088/health`
+- 본 서버의 로컬 웹 대시보드: `http://127.0.0.1:8088/`
+- 메인 PC 기본 수집 주소: `http://192.168.0.5:8088/api/v1/main-pc` (miniPC)
+- 호환 수집 주소: `http://192.168.0.3:8088/api/v1/main-pc` (본 서버에서 수신 후 miniPC로 전달)
+- 본 서버 상태 API: `http://127.0.0.1:8088/status.json`
+- 본 서버 HTTP 생존 확인: `http://127.0.0.1:8088/health`
 
-수집 API는 UFW와 Nginx에서 `192.168.0.2`만 허용하고 Bearer 토큰도 검증합니다.
+본 서버의 호환 수집 API는 UFW와 Nginx에서 `192.168.0.2`만 허용하고 Bearer 토큰도 검증합니다.
 일반 대시보드 페이지는 LAN에 공개하지 않습니다.
 
 Windows 메인 PC에서 화면을 확인하려면 SSH 터널을 연 뒤 브라우저에서
@@ -119,6 +139,19 @@ docker compose up -d --build
 curl -fsS http://127.0.0.1:8088/health
 ```
 
-Firefox 키오스크가 `http://127.0.0.1:8088/`을 전체 화면으로 표시하며 로그인할 때
-자동 시작합니다. 과거 반분용 GNOME 확장 `main-pc-monitor@eruin`은 비활성 상태로
-남겨 두었습니다.
+## Code antislop (offline)
+
+From the project directory, run `python3 -B tools/antislop.py .` or
+`python3 -B tools/antislop.py . --json`. The standard-library checker scans Python,
+JavaScript, and inline HTML scripts. Rules, patterns, severity, and path exclusions
+live in `tools/antislop.json`. It reports comments/placeholders, stubs, swallowed
+errors, generic errors, unreachable code, and secret-looking literals (kind only).
+Exit codes: 0 = no errors (warnings may remain), 1 = error findings, 2 = scan/config
+failure. `secrets/`, symlinks, vendor/generated directories, and configured globs
+are skipped; generated comment headers and license headers are recognized. A
+same-line `antislop: ignore - reason` comment suppresses an intentional pattern;
+Python abstract methods and Protocol hooks are recognized automatically.
+Run offline checker and application tests with `python3 -B -m unittest discover -v`.
+JavaScript checks use lexical heuristics, not a full parser; this is a review aid.
+The requested `knoopx/eslint-antislop` reference returned 404 during integration;
+the implemented rules follow the supplied task specification.
