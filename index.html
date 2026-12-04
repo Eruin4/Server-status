@@ -21,7 +21,7 @@
     * { box-sizing:border-box; }
     html,body { margin:0; width:100%; height:100%; overflow:hidden; background:var(--bg); }
     body { color:var(--text); cursor:none; }
-    main { width:100%; height:100%; padding:16px 20px 12px; display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:11px; }
+    main { width:100%; height:100%; padding:16px 20px 12px; display:grid; grid-template-rows:auto minmax(0,1fr) 200px auto; gap:11px; }
 
     .kicker,.lab,.foot-label { color:var(--muted); font-size:10px; font-weight:800; letter-spacing:.2em; text-transform:uppercase; white-space:nowrap; }
 
@@ -31,7 +31,7 @@
     #clock { font-size:clamp(24px,2.4vw,36px); font-weight:800; letter-spacing:-.03em; line-height:1; font-variant-numeric:tabular-nums; }
     #date { color:var(--muted); font-size:11.5px; letter-spacing:.02em; white-space:nowrap; }
 
-    .board { min-height:0; display:grid; grid-template-rows:minmax(0,1.25fr) minmax(0,1fr); gap:11px; }
+    .board { min-height:0; display:grid; grid-template-rows:repeat(2,minmax(0,1fr)); gap:11px; }
     .zone { min-height:0; display:grid; grid-template-rows:auto minmax(0,1fr); border:1px solid var(--line); border-radius:14px;
       background:linear-gradient(180deg,#121215,#08080a); overflow:hidden; }
     .zone.with-aux { grid-template-rows:auto minmax(0,1fr) auto; }
@@ -52,9 +52,10 @@
 
     .tiles { min-height:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-rows:repeat(2,minmax(0,1fr));
       gap:1px; background:var(--hair); }
-    .srv-tiles { grid-template-rows:minmax(0,1fr) minmax(0,.95fr); }
     .tile { min-width:0; min-height:0; padding:14px 18px 14px; background:var(--panel); display:flex; flex-direction:column; }
     .combo { min-height:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px; background:var(--hair); }
+    .support { border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+    .support .minispark { height:28px; }
     .half { min-width:0; min-height:0; padding:14px 18px; background:var(--panel); display:flex; flex-direction:column; }
 
     .cell-top { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
@@ -107,18 +108,19 @@
 
     @media (min-aspect-ratio:4/3) {
       main { padding:14px 22px 10px; gap:10px; }
-      .board { grid-template-columns:minmax(0,1.3fr) minmax(420px,.95fr); grid-template-rows:minmax(0,1fr); }
+      .board { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:minmax(0,1fr); }
       .huge { font-size:clamp(44px,5.4vw,80px); }
       #clock { font-size:clamp(20px,2vw,30px); }
     }
     @media (max-width:900px) {
       body { cursor:auto; overflow:auto; }
       html,body { overflow:auto; height:auto; }
-      main { height:auto; padding:14px; gap:11px; }
+      main { height:auto; padding:14px; gap:11px; grid-template-rows:auto auto auto auto; }
       .board { grid-template-columns:1fr; grid-template-rows:none; }
       .tiles { grid-template-columns:1fr; grid-template-rows:none; }
       .tile { padding:14px; }
       .combo { grid-template-columns:1fr; }
+      .support .half { min-height:150px; }
       .combo > .half + .half { border-top:1px solid var(--hair); }
       .minispark { height:56px; }
       footer { grid-template-columns:1fr; }
@@ -208,12 +210,11 @@
         <div><div class="kicker">02 · Ubuntu host</div><h2 class="zone-title" id="serverMachine">ERUINSERVER</h2></div>
         <div class="zone-meta"><span class="meta" id="srvUptime">—</span><span class="meta" id="srvHistory">이력 —</span><span class="pill live" id="serverStatus">LOCAL · LIVE</span></div>
       </div>
-      <div class="tiles srv-tiles">
+      <div class="tiles">
         <article class="tile">
           <div class="cell-top"><span class="lab">CPU</span><span class="src">/proc/stat</span></div>
           <div class="huge"><span class="val" id="serverCpu">—</span><small>%</small></div>
           <div class="tile-bottom">
-            <div class="sub-strong" id="serverLoad">LOAD —</div>
             <div class="meter"><i id="serverCpuMeter"></i></div>
             <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="serverCpuArea"/><path class="ln" id="serverCpuLine"/></svg><span class="tip" id="serverCpuTip"></span></div>
             <div class="statline"><b id="serverCpuStats">데이터 없음</b></div>
@@ -230,16 +231,46 @@
           </div>
         </article>
         <article class="tile">
-          <div class="cell-top"><span class="lab">온도</span><span class="src">thermal package</span></div>
-          <div class="huge"><span class="val" id="serverTemp">—</span><small>°C</small></div>
+          <div class="cell-top"><span class="lab">GPU</span><span class="src" id="serverGpuSrc">NVIDIA</span></div>
+          <div class="huge"><span class="val" id="serverGpu">—</span><small>%</small></div>
           <div class="tile-bottom">
-            <div class="sub-strong" id="serverTempZones">센서 대기 중</div>
-            <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="serverTempArea"/><path class="ln" id="serverTempLine"/></svg><span class="tip" id="serverTempTip"></span></div>
-            <div class="statline"><b id="serverTempStats">데이터 없음</b></div>
+            <div class="sub-strong" id="serverVram">VRAM —</div>
+            <div class="meter"><i id="serverGpuMeter"></i></div>
+            <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="serverGpuArea"/><path class="ln" id="serverGpuLine"/></svg><span class="tip" id="serverGpuTip"></span></div>
+            <div class="statline"><b id="serverGpuStats">데이터 없음</b><span id="serverGpuName">RTX 3070</span></div>
           </div>
         </article>
-        <article class="tile" style="grid-column:1 / -1; padding:0;">
-          <div class="combo" style="height:100%;">
+        <article class="tile">
+          <div class="cell-top"><span class="lab">CPU 온도</span><span class="src">CPU package</span></div>
+          <div class="huge"><span class="val" id="serverTemp">—</span><small>°C</small></div>
+          <div class="tile-bottom">
+            <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="serverTempArea"/><path class="ln" id="serverTempLine"/></svg><span class="tip" id="serverTempTip"></span></div>
+            <div class="statline"><b id="serverTempStats">데이터 없음</b><span>Host sensor</span></div>
+          </div>
+        </article>
+        <article class="tile">
+          <div class="cell-top"><span class="lab">GPU 온도</span><span class="src">NVIDIA</span></div>
+          <div class="huge"><span class="val" id="serverGpuTemp">—</span><small>°C</small></div>
+          <div class="tile-bottom">
+            <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="serverGpuTempArea"/><path class="ln" id="serverGpuTempLine"/></svg><span class="tip" id="serverGpuTempTip"></span></div>
+            <div class="statline"><b id="serverGpuTempStats">데이터 없음</b><span>Host sensor</span></div>
+          </div>
+        </article>
+        <article class="tile">
+          <div class="cell-top"><span class="lab">GPU 전력</span><span class="src">NVIDIA</span></div>
+          <div class="huge"><span class="val" id="serverPower">—</span><small>W</small></div>
+          <div class="tile-bottom">
+            <div class="sub-strong" id="serverPowerScale">눈금 —</div>
+            <div class="minispark"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path class="baseline" d="M0 99.5H600"/><path class="area" id="serverPowerArea"/><path class="ln" id="serverPowerLine"/></svg><span class="tip" id="serverPowerTip"></span></div>
+            <div class="statline"><b id="serverPowerStats">데이터 없음</b></div>
+          </div>
+        </article>
+      </div>
+      <div class="aux-line"><span class="lab">방 온도</span><span><b id="roomTemp">—</b> °C</span><span class="lab">습도</span><span><b id="roomHumidity">—</b> %</span><span class="src">Smart IR</span></div>
+    </section>
+  </div>
+
+          <div class="combo support">
             <div class="half">
               <div class="cell-top"><span class="lab">Storage</span><span class="src">read-only mount</span></div>
               <div class="storage-list" id="storageList"><div class="statline"><span>디스크 정보 대기 중</span></div></div>
@@ -257,11 +288,6 @@
               </div>
             </div>
           </div>
-        </article>
-      </div>
-      <div class="aux-line"><span class="lab">방 온도</span><span><b id="roomTemp">—</b> °C</span><span class="lab">습도</span><span><b id="roomHumidity">—</b> %</span><span class="src">Smart IR</span></div>
-    </section>
-  </div>
 
   <footer>
     <div class="foot-cell"><div class="foot-label">Collector</div><div class="foot-value" id="collector">에이전트 연결 대기</div></div>
@@ -402,7 +428,7 @@
   let refreshCount=0,failStreak=0;
   async function refresh(){
     try{
-      const stamp=await fetch('/ui.stamp',{cache:'no-store'}).then(r=>r.text()).catch(()=>'');
+      const stamp=await fetch('/ui.stamp',{cache:'no-store'}).then(r=>r.text()).catch(()=>{console.warn('UI stamp request failed');return '';});
       if(stamp){
         if(window.__uiStamp&&stamp!==window.__uiStamp){location.reload();return;}
         window.__uiStamp=stamp;
@@ -416,7 +442,9 @@
 
       document.body.classList.toggle('pc-stale',!online);
       $('pcStatus').className=`pill${online?' live':''}`;
-      $('pcStatus').textContent=online?`LIVE · ${Math.round(pc.age_seconds||0)}초 전`:'메인 PC 오프라인';
+      const waiting=data.display_policy?.online===null;
+      $('pcStatus').textContent=online?`LIVE · ${Math.round(pc.age_seconds||0)}초 전`:
+        waiting?'메인 PC 보고 대기':'메인 PC 오프라인';
       $('pcMachine').textContent=pc.machine||'MAIN PC';
       $('pcAgent').textContent=pc.agent_version?`AGENT v${pc.agent_version}`:'';
 
@@ -458,11 +486,7 @@
       num('serverCpu',server.cpu_percent);num('serverRam',server.memory?.percent);num('serverTemp',server.temperature?.celsius);
       meter('serverCpuMeter',server.cpu_percent);meter('serverRamMeter',server.memory?.percent);
       $('srvUptime').textContent=server.uptime_seconds?`UP ${dur(server.uptime_seconds)}`:'';
-      $('serverLoad').textContent=`LOAD ${(server.load_average||[]).join(' / ')||'—'}`;
       $('serverRamDetail').textContent=server.memory?`${gb(server.memory.used_bytes)} / ${gb(server.memory.total_bytes)}`:'사용량 대기 중';
-      const zones=(server.temperatures||[]).slice().sort((a,b)=>b.celsius-a.celsius).slice(0,3)
-        .map(z=>`${z.label} ${z.celsius.toFixed(1)}°`).join(' · ');
-      $('serverTempZones').textContent=zones||(server.temperature?server.temperature.label:'센서 대기 중');
       alertIf('serverTemp',server.temperature?.celsius,75);
 
       const shKey=k=>serverHistory.map(p=>p[k]);
@@ -470,6 +494,24 @@
       $('serverCpuStats').textContent=statText(shKey('cpu'),'%');
       $('serverRamStats').textContent=statText(shKey('ram'),'%');
       $('serverTempStats').textContent=statText(shKey('temperature'),'°');
+      num('serverGpu',server.gpu_percent);num('serverGpuTemp',server.gpu_temp_celsius);num('serverPower',server.gpu_power_watts);
+      meter('serverGpuMeter',server.gpu_percent);
+      $('serverGpuSrc').textContent=server.gpu_percent==null?'데이터 없음':'NVIDIA';
+      $('serverGpuName').textContent=(server.gpu_name||'GPU').replace(/^NVIDIA GeForce /,'');
+      const vram=server.gpu_memory;
+      $('serverVram').textContent=vram?`VRAM ${gb(vram.used_bytes)} / ${gb(vram.total_bytes)}`:'VRAM —';
+      spark('serverGpu',shKey('gpu'));spark('serverGpuTemp',shKey('gpu_temp'),{max:100});
+      const serverPowerValues=shKey('gpu_power');
+      const serverPowerOk=serverPowerValues.filter(v=>v!=null);
+      const serverPowerMax=Math.max(50,server.gpu_power_limit_watts||0,...serverPowerOk)*1.05;
+      spark('serverPower',serverPowerValues,{max:serverPowerMax});
+      $('serverPowerScale').textContent=server.gpu_power_limit_watts==null?'제한 —':`제한 ${server.gpu_power_limit_watts.toFixed(0)}W`;
+      $('serverGpuStats').textContent=statText(shKey('gpu'),'%');
+      $('serverGpuTempStats').textContent=statText(shKey('gpu_temp'),'°');
+      $('serverPowerStats').textContent=statText(serverPowerValues,'W');
+      alertIf('serverGpuTemp',server.gpu_temp_celsius,80);
+      alertIf('serverRam',server.memory?.percent,90);
+
 
       storage(server.filesystems);
       netSession(server.network);
