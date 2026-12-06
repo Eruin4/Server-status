@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import logging
 import math
 import os
 import threading
@@ -11,8 +12,10 @@ from collections import deque
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from gpu_metrics import read_snapshot
 
 
+LOG = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent
 PROC = Path("/host/proc")
 SYS = Path("/host/sys")
@@ -26,6 +29,7 @@ MAX_BODY_BYTES = 16 * 1024
 ONLINE_SECONDS = 15
 ROOM_TEMPERATURE_URL = os.environ.get("ROOM_TEMPERATURE_URL", "http://192.168.0.105/")
 ROOM_SENSOR_CONFIG = Path(os.environ.get("ROOM_SENSOR_CONFIG", "/run/secrets/room_sensor"))
+GPU_SAMPLE_FILE = Path(os.environ.get("GPU_SAMPLE_FILE", "/run/host-gpu/metrics.json"))
 
 STATE_LOCK = threading.Lock()
 PROBE_LOCK = threading.Lock()
@@ -58,8 +62,8 @@ def probe(key, read, default=None):
             def run():
                 try:
                     result[0] = read()
-                except Exception:
-                    pass
+                except Exception as error:
+                    LOG.warning("Probe %s read failed (%s)", key, type(error).__name__)
                 finally:
                     with PROBE_LOCK:
                         PENDING_PROBES.pop(key, None)
@@ -68,6 +72,7 @@ def probe(key, read, default=None):
             try:
                 threading.Thread(target=run, daemon=True).start()
             except RuntimeError:
+                LOG.warning("Unable to start probe %s worker", key)
                 PENDING_PROBES.pop(key, None)
                 return default
     done, result = pending
@@ -116,11 +121,12 @@ def temperatures():
                 readings.append({"label": label, "celsius": round(value, 1)})
                 seen.add((label, value))
         except (OSError, ValueError):
-            pass
+            LOG.warning("Unable to read thermal zone %s", zone.name)
     for hwmon in sorted((SYS / "class/hwmon").glob("hwmon*")):
         try:
             chip = (hwmon / "name").read_text().strip()
         except OSError:
+            LOG.warning("Unable to read hwmon chip name for %s", hwmon.name)
             chip = "sensor"
         for source in sorted(hwmon.glob("temp*_input")):
             try:
@@ -132,7 +138,7 @@ def temperatures():
                     readings.append({"label": key[0], "celsius": round(value, 1)})
                     seen.add(key)
             except (OSError, ValueError):
-                pass
+                LOG.warning("Unable to read hwmon temperature %s", source.name)
     return readings[:12]
 
 
@@ -182,6 +188,7 @@ def network_totals():
             received += int(fields[0])
             transmitted += int(fields[8])
     except (OSError, ValueError, IndexError):
+        LOG.warning("Unable to read network counters from host proc")
         return None
     return received, transmitted
 
@@ -231,6 +238,7 @@ def collect_server():
         "network": probe("network", network_rates),
         "load_average": load,
         "uptime_seconds": uptime,
+        **read_snapshot(GPU_SAMPLE_FILE),
     }
 
 
@@ -265,7 +273,7 @@ def room_temperature_value(data):
                 try:
                     return room_temperature_value(data[key])
                 except ValueError:
-                    pass
+                    LOG.debug("No valid room temperature in nested field %s", key)
     if isinstance(data, (int, float)) and not isinstance(data, bool):
         return number(data, "room temperature", -30, 70)
     raise ValueError("room temperature not found")
@@ -324,8 +332,8 @@ def poll_room_temperature():
             with STATE_LOCK:
                 ROOM_STATE.update(celsius=celsius, humidity_percent=humidity,
                                   sampled_monotonic=time.monotonic())
-        except Exception:
-            pass
+        except Exception as error:
+            LOG.warning("Room temperature poll failed (%s)", type(error).__name__)
         time.sleep(30 if ROOM_SENSOR_CONFIG.exists() else 10)
 
 
@@ -421,6 +429,10 @@ def status_payload():
         "cpu": server.get("cpu_percent"),
         "ram": (server.get("memory") or {}).get("percent"),
         "temperature": server.get("temperature", {}).get("celsius") if server.get("temperature") else None,
+        "gpu": server.get("gpu_percent"),
+        "gpu_temp": server.get("gpu_temp_celsius"),
+        "gpu_power": server.get("gpu_power_watts"),
+        "gpu_vram": (server.get("gpu_memory") or {}).get("percent"),
         "network_down": (server.get("network") or {}).get("received_bps"),
         "network_up": (server.get("network") or {}).get("transmitted_bps"),
     }
@@ -430,6 +442,7 @@ def status_payload():
     return {
         "updated_at": utc_now(),
         "main_pc": main_pc,
+        "display_policy": {"online": main_pc["online"] if age is not None else None},
         "server": server,
         "room_temperature": room_temperature(),
         "history": history,
@@ -441,6 +454,7 @@ def configured_token():
     try:
         return TOKEN_FILE.read_text().strip()
     except (OSError, UnicodeDecodeError):
+        LOG.warning("Unable to read main PC authentication token file")
         return ""
 
 
@@ -511,7 +525,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_payload(204, "text/plain")
 
     def log_message(self, *_):
-        pass
+        pass  # antislop: ignore - intentional override disables HTTP request logs
 
 
 if __name__ == "__main__":

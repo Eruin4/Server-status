@@ -130,6 +130,20 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(point["network_up"], 1024)
         dashboard.SERVER_HISTORY.clear()
 
+    def test_display_policy_distinguishes_startup_from_an_expired_pc_report(self):
+        state = {"payload": None, "received_at": None, "received_monotonic": None}
+        with (
+            mock.patch.object(dashboard, "MAIN_PC_STATE", state),
+            mock.patch.object(dashboard, "collect_server", return_value={}),
+            mock.patch.object(dashboard, "room_temperature", return_value=None),
+        ):
+            data = dashboard.status_payload()
+            self.assertFalse(data["main_pc"]["online"])
+            self.assertIsNone(data["display_policy"]["online"])
+            state["received_monotonic"] = time.monotonic() - dashboard.ONLINE_SECONDS - 1
+            self.assertIs(dashboard.status_payload()["display_policy"]["online"], False)
+        dashboard.SERVER_HISTORY.clear()
+
 
 class RoomSensorTests(unittest.TestCase):
     def setUp(self):
