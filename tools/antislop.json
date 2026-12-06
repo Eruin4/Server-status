@@ -1,0 +1,174 @@
+{
+  "reference": {
+    "requested": "https://github.com/knoopx/eslint-antislop",
+    "status": "Git clone failed; GitHub API and raw README returned 404 on 2026-10-16. Rules follow the task specification; no claim of upstream parity."
+  },
+  "extensions": [
+    ".py",
+    ".js",
+    ".mjs",
+    ".cjs",
+    ".html"
+  ],
+  "exclude_dirs": [
+    ".git",
+    "secrets",
+    "__pycache__",
+    "node_modules",
+    "vendor",
+    "vendored",
+    "generated",
+    ".venv",
+    "venv"
+  ],
+  "exclude_globs": [
+    "*.min.js",
+    "*.generated.*"
+  ],
+  "ignore_marker": "antislop: ignore",
+  "license_pattern": "(?i)copyright|SPDX-License-Identifier|licensed under|permission is hereby granted|all rights reserved",
+  "generated_pattern": "(?i)@generated|automatically generated|do not edit",
+  "generic_error_pattern": "(?i)^(?:error|failed|failure|an error occurred|something went wrong)[.!]?$",
+  "not_implemented_pattern": "(?i)\\bnot implemented\\b",
+  "secret_name_pattern": "(?i)(?:password|passwd|api[_-]?key|access[_-]?token|auth[_-]?token|secret|local[_-]?key|token)$",
+  "secret_min_length": 8,
+  "secret_kinds": {
+    "aws-access-key": "\\b(?:AKIA|ASIA)[A-Z0-9]{16}\\b",
+    "github-token": "\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\\b",
+    "private-key": "-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
+    "service-api-key": "\\bsk-[A-Za-z0-9_-]{20,}\\b"
+  },
+  "python": {
+    "stub_nodes": [
+      "Pass"
+    ],
+    "stub_return_values": [
+      null
+    ],
+    "stub_exceptions": [
+      "NotImplementedError"
+    ],
+    "abstract_decorators": [
+      "abstractmethod",
+      "abstractclassmethod",
+      "abstractstaticmethod"
+    ],
+    "interface_bases": [
+      "Protocol"
+    ],
+    "handler_signals": [
+      "raise",
+      "logging",
+      "logger",
+      "LOG",
+      "print",
+      "send_payload",
+      "send_error",
+      "assert",
+      "fail",
+      "skipTest"
+    ],
+    "terminators": [
+      "Return",
+      "Raise",
+      "Break",
+      "Continue"
+    ],
+    "stub_empty_collections": [
+      "List",
+      "Dict",
+      "Set",
+      "Tuple"
+    ],
+    "intentional_class_bases": [
+      "ABC",
+      "Protocol",
+      "Exception"
+    ]
+  },
+  "javascript": {
+    "token_pattern": "(?P<comment>//[^\\n]*|/\\*[\\s\\S]*?\\*/)|(?P<string>\"(?:\\\\.|[^\"\\\\])*\"|\\x27(?:\\\\.|[^\\x27\\\\])*\\x27|`(?:\\\\.|[^`\\\\])*`)|(?P<word>[A-Za-z_$][\\w$]*)|(?P<number>\\d+(?:\\.\\d+)?)|(?P<op>=>|===|!==|==|!=|\\+\\+|--|\\+=|-=|&&|\\|\\||[^\\s])",
+    "script_pattern": "(?is)<script\\b[^>]*>(.*?)</script\\s*>",
+    "stub_body_patterns": [
+      "^$",
+      "^return\\s*(?:null|undefined|\\[\\s*\\]|\\{\\s*\\})?\\s*;?$",
+      "^throw\\s+new\\s+\\w*Error\\s*\\(\\s*[\"\\x27]not implemented[\"\\x27]\\s*\\)\\s*;?$"
+    ],
+    "fallback_pattern": "^(?:(?:return\\s+)|(?:[A-Za-z_$][\\w.$]*\\s*=\\s*))?(?:null|undefined|false|0|[\"\\x27][\"\\x27]|\\[\\s*\\]|\\{\\s*\\})\\s*;?$",
+    "handler_signals": [
+      "throw",
+      "console",
+      "logger",
+      "log",
+      "reject"
+    ],
+    "terminators": [
+      "return",
+      "throw",
+      "break",
+      "continue"
+    ]
+  },
+  "rules": {
+    "obvious-comment": {
+      "message": "Comment restates an operation",
+      "severity": "warning",
+      "pattern": "^(?:(?:get|set|return|increment|decrement|initialize|initialise|import|print|create|fetch|read|write|update|call|loop over|iterate over)\\b.{0,70})$"
+    },
+    "step-comment": {
+      "message": "Numbered step comment",
+      "severity": "warning",
+      "pattern": "^(?:step\\s*\\d+\\s*[:.)-]|\\d+[.)]\\s+)"
+    },
+    "narrator-comment": {
+      "message": "Narrator comment",
+      "severity": "warning",
+      "pattern": "^(?:this\\s+(?:function|method|class|code|block|module)\\s+(?:handles|does|returns|creates|is|will)|here we\\b|now we\\b)"
+    },
+    "section-divider": {
+      "message": "ASCII section divider",
+      "severity": "warning",
+      "pattern": "(?:[=\\-_*#~]{3,})"
+    },
+    "hedging-comment": {
+      "message": "Hedging comment",
+      "severity": "warning",
+      "pattern": "\\b(?:should work|probably fine|might fail|hopefully|just in case)\\b"
+    },
+    "todo-marker": {
+      "message": "Unresolved placeholder marker",
+      "severity": "warning",
+      "pattern": "\\b(?:TODO|FIXME|XXX)\\b"
+    },
+    "stub-body": {
+      "message": "Stub body needs implementation or an intentional-hook marker",
+      "severity": "error"
+    },
+    "commented-code": {
+      "message": "Commented-out code",
+      "severity": "warning",
+      "pattern": "^(?:(?:return|raise|throw|if|for|while|def|class|function|const|let|var|import|from)\\b.*[;:({]|(?:import|from)\\s+[\\w.]+|[\\w.]+\\s*(?:=(?!=)|\\([^)]*\\)\\s*;?\\s*$))"
+    },
+    "empty-handler": {
+      "message": "Empty exception handler",
+      "severity": "warning"
+    },
+    "silent-fallback": {
+      "message": "Exception replaced with a silent fallback",
+      "severity": "warning"
+    },
+    "generic-error": {
+      "message": "Error message lacks operation context",
+      "severity": "warning"
+    },
+    "dead-code": {
+      "message": "Statically unreachable statement",
+      "severity": "warning"
+    },
+    "hardcoded-secret": {
+      "message": "Secret-looking literal",
+      "severity": "error"
+    }
+  },
+  "comment_constraint_pattern": "\\b(?:because|so that|to avoid|already|even if|closing|cannot|must|at most|without)\\b"
+}
