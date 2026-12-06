@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+# 1. Redistributions must retain this license.
+from abc import ABC, abstractmethod
+from typing import Protocol
+
+class Device(ABC):
+    @abstractmethod
+    def read(self):
+        pass
+
+class Port(Protocol):
+    def read(self): ...
+
+def log_message():
+    pass  # antislop: ignore - intentionally disable inherited request logging
+
+# Guest time is already included, so exclude it from totals.
+value = "https://example.test/path#fragment"
+try:
+    read()
+except OSError:
+    logger.warning("Device read failed")
+api_key = "fake-fixture-credential"  # antislop: ignore - fake test fixture

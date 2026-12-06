@@ -1,0 +1,11 @@
+/* Copyright (c) Fixture Authors
+ * 1. Redistributions must retain this license.
+ */
+const url = "https://example.test/path";
+const text = "// TODO: this is string data";
+const template = `a /* b */ c`;
+// The upstream includes guest time, so exclude it here.
+try { read(); } catch (e) { console.warn("Device read failed"); }
+function work() { if (ready) return 1; run(); }
+function hook() {} // antislop: ignore - intentional interface hook
+const api_key = "fake-fixture-credential"; // antislop: ignore - fake test fixture
