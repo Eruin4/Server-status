@@ -1,5 +1,10 @@
 # Hardware Dashboard v3
 
+> **2026-12-06 역할 축소**: 이 대시보드는 이제 `127.0.0.1:8088`에서만 수신하며, `minipc-telemetry-push`가 읽는 **서버 지표 원본** 역할만 한다.
+> LAN 화면(`192.168.0.3:8088`)과 메인 PC 호환 수집 경로는 닫았다(메인 PC는 miniPC로 직접 보고, 화면은 miniPC 키오스크와
+> [제어 페이지](../minipc/minipc-control/README.md)). 방 온습도 센서도 더 읽지 않는다 — miniPC hub만 읽는다(동시 LAN 연결 방지).
+> 이전 compose: `docker-compose.yml.bak-20261206`. 되돌리려면 그 파일로 복원 후 `docker compose up -d`.
+
 메인 PC의 경량 에이전트가 보낸 CPU·RAM·GPU 사용률과 `eruinserver`의
 CPU·RAM·GPU·온도·스토리지·네트워크 상태를 한 화면에 표시합니다. 물리 화면은
 `miniserver`의 Xorg/Openbox와 C/GTK 앱이 담당합니다. HDMI-2의
@@ -12,9 +17,10 @@ PC와 서버는 같은 CPU·RAM·GPU 사용률, CPU·GPU 온도, GPU 전력 구�
 서버 GPU의 VRAM 사용량·모델명·전력 제한도 표시합니다. 물리 모니터의 네이티브 UI는
 [rtk-hardware-monitor](../minipc/rtk-hardware-monitor/README.md) 앱으로 miniPC 허브의 상태를 표시합니다.
 
-RTX 3070 센서는 사용자 서비스 `server-status-gpu.service`가 호스트의
-`nvidia-smi`를 3초마다 읽어 `~/.local/state/server-status-gpu/metrics.json`에
-원자적으로 교체합니다. 이 디렉터리만 컨테이너의 `/run/host-gpu`에 읽기 전용으로
+사용자 서비스 `server-status-gpu.service`는 Rust 수집기에서 호스트의 NVIDIA
+NVML을 직접 호출합니다. 기본 PCI 주소 `0000:01:00.0`의 센서를 3초마다 읽고,
+`~/.local/state/server-status-gpu/metrics.json`을 원자적으로 교체합니다.
+이 디렉터리만 컨테이너의 `/run/host-gpu`에 읽기 전용으로
 마운트하므로 컨테이너에 GPU 장치나 NVIDIA Toolkit을 추가할 필요가 없습니다.
 드라이버 조회 실패 또는 10초 이상 오래된 값은 수치를 숨기고 그래프도 비웁니다.
 수집기는 GPU 설정을 변경하지 않습니다.
@@ -22,10 +28,14 @@ RTX 3070 센서는 사용자 서비스 `server-status-gpu.service`가 호스트�
 수집기 설치·확인:
 
 ```sh
+cargo build --release --locked --manifest-path gpu-collector/Cargo.toml
+mkdir -p ~/.local/bin
+install -m 755 gpu-collector/target/release/server-status-gpu ~/.local/bin/server-status-gpu
 install -d -m 700 ~/.local/state/server-status-gpu
 install -m 644 server-status-gpu.service ~/.config/systemd/user/server-status-gpu.service
 systemctl --user daemon-reload
-systemctl --user enable --now server-status-gpu.service
+systemctl --user enable server-status-gpu.service
+systemctl --user restart server-status-gpu.service
 systemctl --user status server-status-gpu.service
 ```
 
@@ -96,7 +106,7 @@ cd /home/eruin/project/server-status
 
 - 본 서버의 로컬 웹 대시보드: `http://127.0.0.1:8088/`
 - 메인 PC 기본 수집 주소: `http://192.168.0.5:8088/api/v1/main-pc` (miniPC)
-- 호환 수집 주소: `http://192.168.0.3:8088/api/v1/main-pc` (본 서버에서 수신 후 miniPC로 전달)
+- ~~호환 수집 주소 `http://192.168.0.3:8088/api/v1/main-pc`~~ — 2026-12-06 LAN 바인딩 제거로 폐지. 메인 PC는 miniPC `192.168.0.5:8088`로 직접 보고한다.
 - 본 서버 상태 API: `http://127.0.0.1:8088/status.json`
 - 본 서버 HTTP 생존 확인: `http://127.0.0.1:8088/health`
 
