@@ -27,9 +27,6 @@ services:
       - /home/eruin/.local/state/server-status-gpu:/run/host-gpu:ro
       - /srv/storage:/host/storage:ro
       - /srv/backup:/host/backup:ro
-      - /home/eruin/.config/tuya-automation/room-sensor.json:/run/secrets/room_sensor:ro
-    environment:
-      ROOM_SENSOR_CONFIG: /run/secrets/room_sensor
     secrets:
       - main_pc_token
     healthcheck:
@@ -48,7 +45,6 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8088:8080"
-      - "192.168.0.3:8088:8080"
     read_only: true
     tmpfs:
       - /var/cache/nginx:size=16m,noexec,nosuid,uid=101,gid=101,mode=0750
