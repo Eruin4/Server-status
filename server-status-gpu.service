@@ -2,9 +2,10 @@
 Description=Server dashboard NVIDIA telemetry
 
 [Service]
-Type=simple
-ExecStart=/usr/bin/python3 /home/eruin/project/server-status/gpu_metrics.py --output /home/eruin/.local/state/server-status-gpu/metrics.json
-Environment=PYTHONDONTWRITEBYTECODE=1
+Type=notify
+ExecStart=%h/.local/bin/server-status-gpu --output %h/.local/state/server-status-gpu/metrics.json
+WatchdogSec=8s
+WatchdogSignal=SIGKILL
 Restart=on-failure
 RestartSec=5
 UMask=0077
